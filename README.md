@@ -1,5 +1,9 @@
 # ente-mcp
 
+![ente-mcp demo: searching, viewing thumbnails and downloading a photo from Claude Code](launch/demo.gif)
+
+*Demo uses a made-up library on a fake local server, not real photos.*
+
 A read-only [MCP](https://modelcontextprotocol.io) server for [Ente Photos](https://ente.com). It lets Claude, or any MCP client, browse albums, search, look at thumbnails and download originals from your Ente library. It works with both hosted Ente and self-hosted servers.
 
 > **Unofficial.** This project is not affiliated with or endorsed by Ente. The crypto and API code is ported from Ente's official CLI, `github.com/ente-io/ente`, [`cli/`](https://github.com/ente-io/ente/tree/main/cli), at commit `e84bd5f5`. Each ported function names its source.
