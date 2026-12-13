@@ -14,48 +14,17 @@ Ente is end-to-end encrypted: the server only stores ciphertext. ente-mcp theref
 
 It runs locally as a stdio process started by your MCP client. It opens no network port.
 
-## Install
-
-Download a binary from [Releases](https://github.com/anandhakrishnanaji/ente-mcp/releases), or build it yourself with Go 1.26 or newer:
+## Quick start
 
 ```sh
-go install github.com/anandhakrishnanaji/ente-mcp/cmd/ente-mcp@latest
+go install github.com/anandhakrishnanaji/ente-mcp/cmd/ente-mcp@latest   # or grab a binary from Releases
+ente-mcp login                                    # hosted Ente; self-hosted: ENTE_API=https://museum.example.com ente-mcp login
+claude mcp add --scope user ente -- ente-mcp      # Claude Code
 ```
 
-## Log in
+See **[INSTALL.md](INSTALL.md)** for release binaries, Claude Desktop and other clients, machines without a keyring, upgrading, logging out and troubleshooting.
 
-```sh
-ente-mcp login                                         # hosted Ente (api.ente.com)
-ENTE_API=https://museum.example.com ente-mcp login     # self-hosted
-```
-
-### Which account?
-
-The secrets file holds the account's master key, which can decrypt everything that account can see. **We recommend a dedicated Ente account:** create a second account and share only the albums you want the AI to see with it. That way a leaked key, or a curious model, can only reach those albums.
-
-Using your main account also works. If you do, limit what is exposed with `ENTE_MCP_ALBUMS` or `ENTE_MCP_EXCLUDE_ALBUMS` (see the table below), and keep the machine secure.
-
-## Use it
-
-**Claude Code:**
-
-```sh
-claude mcp add --scope user ente -- ente-mcp
-# optionally restrict albums:
-claude mcp add --scope user -e ENTE_MCP_EXCLUDE_ALBUMS="Documents,IDs" ente -- ente-mcp
-```
-
-**Claude Desktop.** The config file is `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, or `%APPDATA%\Claude\claude_desktop_config.json` on Windows:
-
-```json
-{
-  "mcpServers": {
-    "ente": { "command": "/path/to/ente-mcp", "env": { "ENTE_MCP_EXCLUDE_ALBUMS": "Documents" } }
-  }
-}
-```
-
-Any other MCP client that can launch a stdio server works too.
+> **Which account?** The program stores the master key of the account it logs in as. A **dedicated Ente account** with only chosen albums shared to it is the safest setup. With your main account, use `ENTE_MCP_ALBUMS` / `ENTE_MCP_EXCLUDE_ALBUMS` to limit what the model can see.
 
 Example prompts:
 
@@ -111,7 +80,7 @@ go test -race ./...          # offline: CLI crypto vectors, key chain, secrets, 
 ./scripts/integration.sh     # against your server over real stdio (needs `ente-mcp login`)
 ```
 
-The integration test prints only counts and image dimensions, and deletes what it downloads. [docs/step0-cli-summary.md](docs/step0-cli-summary.md) maps Ente's auth, crypto and API flow to the CLI source.
+The integration test prints only counts and image dimensions, and deletes what it downloads. Contributors, human or AI, should read [AGENTS.md](AGENTS.md). [docs/step0-cli-summary.md](docs/step0-cli-summary.md) maps Ente's auth, crypto and API flow to the CLI source.
 
 Releases are built by GoReleaser when a `v*` tag is pushed.
 
