@@ -14,7 +14,8 @@ A read-only MCP server for Ente Photos. Ente is end-to-end encrypted, so this pr
 | `cmd/ente-mcp/tools.go` | MCP tools (`ente_*`), error classification, downloads |
 | `internal/ente/` | Ente API client, login, key chain, secrets file, live-photo unpacking |
 | `internal/crypto/` | **Copied from Ente's CLI**: Argon2id, BLAKE2b KDF, secretbox, sealed box, secretstream |
-| `internal/index/` | In-memory index, incremental sync, album access filters, queries |
+| `internal/index/` | In-memory index, incremental sync, album access filters, queries, ranking by description |
+| `internal/clip/` | CLIP tokenizer and text encoder in plain Go, for search by description. Runs one specific model file, pinned by checksum |
 | `docs/step0-cli-summary.md` | Map of Ente's auth, crypto and API flow to CLI source lines |
 | `scripts/integration.sh` | Integration test against a real server (needs `ente-mcp login`) |
 
@@ -42,6 +43,7 @@ A read-only MCP server for Ente Photos. Ente is end-to-end encrypted, so this pr
 gofmt -l .                      # must print nothing
 go vet ./... && go vet -tags integration ./...
 go test -race ./...             # offline; uses a fake museum, no credentials
+ENTE_MCP_CLIP_DIR=<model dir> go test ./internal/clip   # after changing internal/clip; the model test is skipped without it
 ```
 
 New behaviour needs a test. The fake museum in `cmd/ente-mcp/server_test.go` encrypts fixtures the way Ente clients do; extend it rather than mocking crypto.
@@ -50,6 +52,7 @@ New behaviour needs a test. The fake museum in `cmd/ente-mcp/server_test.go` enc
 
 ## Don't
 
+- Don't commit or release the CLIP model or its vocabulary. The model has its own Apple licence, so users download it themselves (INSTALL.md).
 - Don't commit `out/`, `dist/`, secrets files, or anything decrypted.
 - Don't add an HTTP transport without bearer-token auth and a localhost/tailnet-only default.
 - Don't weaken `Access` filtering. Excluded and hidden albums must never be fetched.
