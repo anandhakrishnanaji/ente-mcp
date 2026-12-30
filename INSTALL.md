@@ -72,7 +72,7 @@ claude mcp add --scope user ente -- ente-mcp
 To limit which albums are exposed, pass the variables with `-e` (repeat it for each one):
 
 ```sh
-claude mcp add --scope user -e ENTE_MCP_EXCLUDE_ALBUMS="Documents,IDs" ente -- ente-mcp
+claude mcp add --scope user ente -e ENTE_MCP_EXCLUDE_ALBUMS="Documents,IDs" -- ente-mcp
 ```
 
 **Claude Desktop.** Edit `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, or `%APPDATA%\Claude\claude_desktop_config.json` on Windows, then restart Claude Desktop:
