@@ -14,8 +14,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/anandhakrishnanaji/ente-mcp/internal/clip"
 	"github.com/anandhakrishnanaji/ente-mcp/internal/ente"
 	"github.com/anandhakrishnanaji/ente-mcp/internal/index"
 
@@ -117,7 +119,18 @@ func serve() error {
 		log.Printf("initial sync done in %s", time.Since(start).Round(time.Millisecond))
 	}()
 	s := mcp.NewServer(&mcp.Implementation{Name: "ente-mcp", Version: version}, nil)
-	addTools(s, c, idx)
+	var embed func(string) ([]float32, error)
+	if dir := os.Getenv("ENTE_MCP_CLIP_DIR"); dir != "" {
+		load := sync.OnceValues(func() (*clip.Encoder, error) { return clip.Load(dir) }) // ~70 MB, so only when first used
+		embed = func(text string) ([]float32, error) {
+			e, err := load()
+			if err != nil {
+				return nil, err
+			}
+			return e.Embed(text), nil
+		}
+	}
+	addTools(s, c, idx, embed)
 	return s.Run(ctx, &mcp.StdioTransport{})
 }
 

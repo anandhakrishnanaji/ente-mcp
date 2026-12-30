@@ -44,6 +44,7 @@ Example prompts:
 | `ente_list_albums` | Visible albums: owned and shared-with-you, with file counts |
 | `ente_list_files` | Newest first; filter by `album_id`, `date_from`/`date_to` (YYYY-MM-DD, inclusive); paginated with `limit`/`cursor` |
 | `ente_search` | Text match on file name, caption and album name; date range; location via `near_lat`/`near_lng`/`radius_km` (the model supplies a place's coordinates) |
+| `ente_search_description` | Finds photos by what they show ("waterfall", "beach at sunset"), best match first, with the same filters as `ente_search`. Off until you [download the search model](INSTALL.md#optional-search-by-description). |
 | `ente_get_file_info` | Taken-at date, GPS, size, type, albums and all decrypted metadata |
 | `ente_get_thumbnail` | Decrypted thumbnail as image content, so the model can see it |
 | `ente_download_file` | Decrypted original saved to `dest_path`. Live photos become an image and a video. It never overwrites a file and adds `-1`, `-2` … instead. |
@@ -66,6 +67,7 @@ Errors start with a code the model can act on: `AUTH_FAILED` (run `ente-mcp logi
 | `ENTE_MCP_EXCLUDE_ALBUMS` | serve | none; album ids or names that are never exposed |
 | `ENTE_MCP_INCLUDE_HIDDEN` | serve | unset, so Ente hidden albums are excluded; `1` includes them |
 | `ENTE_MCP_DOWNLOAD_DIR` | serve | `~/Downloads/ente-mcp` |
+| `ENTE_MCP_CLIP_DIR` | serve | unset, so search by description is off; otherwise the folder holding the [search model](INSTALL.md#optional-search-by-description) |
 
 ## Security
 
@@ -95,7 +97,8 @@ Releases are built by GoReleaser when a `v*` tag is pushed.
 - **No camera or EXIF fields:** Ente's metadata doesn't include them.
 - **No place names:** search works on coordinates; there's no reverse geocoding, and Ente location tags are not decrypted yet.
 - **Full re-sync on every start:** the index lives only in memory, so a large library is re-synced each time the server starts.
-- **Not yet supported:** people and face search, and semantic (CLIP) search.
+- **Search by description** needs a model you download yourself, and only finds photos that an Ente app with machine learning turned on has already analysed. Its image data is re-fetched after each restart (about 9 KB per photo), so the first search is slower.
+- **Not yet supported:** people and face search.
 
 ## License
 

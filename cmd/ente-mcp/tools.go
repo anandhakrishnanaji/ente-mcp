@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -29,12 +30,14 @@ type FileSummary struct {
 	Taken  string  `json:"taken_at"`
 	Type   string  `json:"type"`
 	Albums []int64 `json:"album_ids"`
+	Score  float64 `json:"score,omitempty"`
 }
 
 type Page struct {
 	Files      []FileSummary `json:"files"`
 	Total      int           `json:"total_matches"`
 	NextCursor string        `json:"next_cursor,omitempty"`
+	NotIndexed int           `json:"not_indexed,omitempty" jsonschema:"files in range that Ente has not analysed yet, so they could not be searched by description"`
 }
 
 type listIn struct {
@@ -57,6 +60,11 @@ type searchIn struct {
 	Cursor   string  `json:"cursor,omitempty" jsonschema:"next_cursor from a previous call"`
 }
 
+type describeIn struct {
+	Description string `json:"description" jsonschema:"what is visible in the picture, as a short English phrase, e.g. a waterfall in a forest"`
+	searchIn
+}
+
 type fileIn struct {
 	FileID int64 `json:"file_id" jsonschema:"file id from list_files or search"`
 }
@@ -66,7 +74,9 @@ type downloadIn struct {
 	DestPath string `json:"dest_path,omitempty" jsonschema:"directory to save into; default $ENTE_MCP_DOWNLOAD_DIR or ~/Downloads/ente-mcp. Existing files are never overwritten."`
 }
 
-func addTools(s *mcp.Server, c *ente.Client, idx *index.Index) {
+// addTools registers the tools. embed turns a phrase into a CLIP embedding; nil
+// leaves out search by description.
+func addTools(s *mcp.Server, c *ente.Client, idx *index.Index, embed func(string) ([]float32, error)) {
 	refresh := func(ctx context.Context) error { return idx.Refresh(ctx, false) }
 
 	tool(s, "ente_list_albums", "List visible Ente albums (owned and shared with this account) with file counts.",
@@ -96,22 +106,44 @@ func addTools(s *mcp.Server, c *ente.Client, idx *index.Index) {
 			if err := refresh(ctx); err != nil {
 				return nil, Page{}, err
 			}
-			f, err := dateFilter(in.DateFrom, in.DateTo)
+			f, err := in.filter()
 			if err != nil {
 				return nil, Page{}, err
-			}
-			f.AlbumID, f.Text = in.AlbumID, in.Query
-			if in.NearLat != 0 || in.NearLng != 0 {
-				f.Near, f.RadiusKm = &[2]float64{in.NearLat, in.NearLng}, in.RadiusKm
-				if f.RadiusKm <= 0 {
-					f.RadiusKm = 5
-				}
 			}
 			if f.Text == "" && f.Near == nil && f.From.IsZero() && f.To.IsZero() {
 				return nil, Page{}, errors.New("VALIDATION: give at least one of query, date_from/date_to or near_lat/near_lng")
 			}
 			return page(idx.Find(f), in.Limit, in.Cursor)
 		})
+
+	if embed != nil {
+		tool(s, "ente_search_description", "Search photos by what they show (\"waterfall\", \"beach at sunset\"), using the image "+
+			"analysis Ente's apps already did. Can be narrowed with the same filters as ente_search. Best match first, "+
+			"with a similarity score; matches are approximate, so check thumbnails. Paginated.",
+			func(ctx context.Context, _ *mcp.CallToolRequest, in describeIn) (*mcp.CallToolResult, Page, error) {
+				if strings.TrimSpace(in.Description) == "" {
+					return nil, Page{}, errors.New("VALIDATION: description is empty")
+				}
+				f, err := in.filter()
+				if err != nil {
+					return nil, Page{}, err
+				}
+				if err := refresh(ctx); err != nil {
+					return nil, Page{}, err
+				}
+				query, err := embed(in.Description)
+				if err != nil {
+					return nil, Page{}, fmt.Errorf("VALIDATION: the search model in ENTE_MCP_CLIP_DIR can't be loaded; see INSTALL.md, then restart ente-mcp (%w)", err)
+				}
+				items, notIndexed, err := idx.FindSimilar(ctx, f, query)
+				if err != nil {
+					return nil, Page{}, err
+				}
+				res, p, err := page(items, in.Limit, in.Cursor)
+				p.NotIndexed = notIndexed
+				return res, p, err
+			})
+	}
 
 	tool(s, "ente_get_file_info", "Details of one file: taken-at date, GPS, size, type, albums, and all decrypted metadata fields.",
 		func(ctx context.Context, _ *mcp.CallToolRequest, in fileIn) (*mcp.CallToolResult, map[string]any, error) {
@@ -228,6 +260,21 @@ func notFound(id int64) error {
 	return fmt.Errorf("NOT_FOUND: file %d is not in the visible library (wrong id, removed, or in an excluded/hidden album)", id)
 }
 
+func (in searchIn) filter() (index.Filter, error) {
+	f, err := dateFilter(in.DateFrom, in.DateTo)
+	if err != nil {
+		return f, err
+	}
+	f.AlbumID, f.Text = in.AlbumID, in.Query
+	if in.NearLat != 0 || in.NearLng != 0 {
+		f.Near, f.RadiusKm = &[2]float64{in.NearLat, in.NearLng}, in.RadiusKm
+		if f.RadiusKm <= 0 {
+			f.RadiusKm = 5
+		}
+	}
+	return f, nil
+}
+
 func dateFilter(from, to string) (index.Filter, error) {
 	var f index.Filter
 	var err error
@@ -265,7 +312,7 @@ func page(items []index.Item, limit int, cursor string) (*mcp.CallToolResult, Pa
 		for a := range it.Albums {
 			albums = append(albums, a)
 		}
-		p.Files = append(p.Files, FileSummary{it.ID, it.Title, it.Taken.Format(time.RFC3339), fileTypes[it.FileType], albums})
+		p.Files = append(p.Files, FileSummary{it.ID, it.Title, it.Taken.Format(time.RFC3339), fileTypes[it.FileType], albums, math.Round(it.Score*1000) / 1000})
 	}
 	if end < len(items) {
 		p.NextCursor = strconv.Itoa(end)

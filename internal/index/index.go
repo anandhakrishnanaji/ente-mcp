@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,8 +38,11 @@ type Item struct {
 	Meta     map[string]any // decrypted metadata
 	Pub      map[string]any // decrypted public magic metadata
 	Albums   map[int64]bool
+	Score    float64 // similarity to the description, set by FindSimilar only
 	file     ente.File
 	key      []byte
+	clip     []float32 // CLIP image embedding, nil until fetched
+	clipAt   time.Time // when clip was last asked for
 }
 
 type Index struct {
@@ -321,8 +325,85 @@ type Filter struct {
 func (x *Index) Find(f Filter) []Item {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	text := strings.ToLower(strings.TrimSpace(f.Text))
 	var out []Item
+	for _, it := range x.find(f) {
+		out = append(out, it.copy())
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Taken.Equal(out[j].Taken) {
+			return out[i].Taken.After(out[j].Taken)
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out
+}
+
+const (
+	minSimilarity = 0.175            // web/packages/new/photos/services/ml/clip.ts:37
+	clipRetry     = 10 * time.Minute // new photos get their embedding some time after upload
+)
+
+// FindSimilar returns copies of the items matching f whose image is similar to
+// the text embedding, best first, and how many items matching f have no
+// embedding yet and so could not be searched.
+//
+// Embeddings are fetched on first use, only for items matching f. Those come
+// from x.items, so excluded and hidden albums are never asked for.
+//
+// shortcut: embeddings live in memory only and are re-fetched after a restart
+// (about 9 KB per file), cache them on disk, encrypted, past ~20,000 files.
+func (x *Index) FindSimilar(ctx context.Context, f Filter, query []float32) (found []Item, notIndexed int, err error) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	items := x.find(f)
+
+	var ids []int64
+	keys := map[int64][]byte{}
+	for _, it := range items {
+		if it.clip == nil && time.Since(it.clipAt) > clipRetry {
+			ids = append(ids, it.ID)
+			keys[it.ID] = it.key
+		}
+	}
+	for batch := range slices.Chunk(ids, ente.MLDataBatch) {
+		clips, err := x.c.ClipEmbeddings(ctx, batch, keys)
+		if err != nil {
+			return nil, 0, fmt.Errorf("embeddings: %w", err) // finished batches are kept
+		}
+		for _, id := range batch {
+			x.items[id].clip, x.items[id].clipAt = clips[id], time.Now()
+		}
+	}
+
+	for _, it := range items {
+		if it.clip == nil {
+			notIndexed++
+			continue
+		}
+		// Both sides are normalised, so the dot product is the cosine similarity.
+		var dot float32
+		for i, v := range query {
+			dot += v * it.clip[i]
+		}
+		if dot >= minSimilarity {
+			c := it.copy()
+			c.Score = float64(dot)
+			found = append(found, c)
+		}
+	}
+	sort.Slice(found, func(i, j int) bool {
+		if found[i].Score != found[j].Score {
+			return found[i].Score > found[j].Score
+		}
+		return found[i].ID > found[j].ID
+	})
+	return found, notIndexed, nil
+}
+
+// find returns the matching items in no particular order; x.mu must be held.
+func (x *Index) find(f Filter) []*Item {
+	text := strings.ToLower(strings.TrimSpace(f.Text))
+	var out []*Item
 	for _, it := range x.items {
 		if f.AlbumID != 0 && !it.Albums[f.AlbumID] {
 			continue
@@ -336,14 +417,8 @@ func (x *Index) Find(f Filter) []Item {
 		if text != "" && !x.matches(it, text) {
 			continue
 		}
-		out = append(out, it.copy())
+		out = append(out, it)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].Taken.Equal(out[j].Taken) {
-			return out[i].Taken.After(out[j].Taken)
-		}
-		return out[i].ID > out[j].ID
-	})
 	return out
 }
 

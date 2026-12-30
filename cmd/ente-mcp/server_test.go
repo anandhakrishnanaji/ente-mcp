@@ -55,11 +55,13 @@ type fakeMuseum struct {
 	objs        map[string][]byte // path → encrypted bytes
 	tokenLeaked atomic.Bool
 	diffCalls   atomic.Int32
+	fileKeys    map[int64][]byte
+	mlData      func(ids []int64) (status int, body string) // POST /files/data/fetch
 }
 
 func newFakeMuseum(t *testing.T) *fakeMuseum {
 	pub, priv, _ := box.GenerateKey(rand.Reader)
-	fm := &fakeMuseum{sess: &ente.Session{UserID: 1, MasterKey: rnd(), SecretKey: priv[:], PublicKey: pub[:]}, objs: map[string][]byte{}}
+	fm := &fakeMuseum{sess: &ente.Session{UserID: 1, MasterKey: rnd(), SecretKey: priv[:], PublicKey: pub[:]}, objs: map[string][]byte{}, fileKeys: map[int64][]byte{}}
 
 	albumKey := rnd()
 	sealedKey, _ := box.SealAnonymous(nil, albumKey, pub, rand.Reader)
@@ -104,6 +106,7 @@ func newFakeMuseum(t *testing.T) *fakeMuseum {
 			continue
 		}
 		fk := rnd()
+		fm.fileKeys[f.id] = fk
 		ek, en := seal(fk, albumKeys[f.album])
 		md, mh := stream([]byte(f.meta), fk)
 		pubJSON := "null"
@@ -141,6 +144,17 @@ func newFakeMuseum(t *testing.T) *fakeMuseum {
 		case p == "/collections/v2/diff":
 			fm.diffCalls.Add(1)
 			w.Write([]byte(fm.diffs[r.URL.Query().Get("collectionID")]))
+		case p == "/files/data/fetch" && fm.mlData != nil:
+			var req struct {
+				Type    string  `json:"type"`
+				FileIDs []int64 `json:"fileIDs"`
+			}
+			if json.NewDecoder(r.Body).Decode(&req); r.Method != "POST" || req.Type != "mldata" {
+				t.Errorf("bad ML data request: %s %+v", r.Method, req)
+			}
+			status, body := fm.mlData(req.FileIDs)
+			w.WriteHeader(status)
+			w.Write([]byte(body))
 		case strings.HasPrefix(p, "/files/thumbnail/v3/"):
 			fmt.Fprintf(w, `{"url":"%s/obj/thumb/%s"}`, fm.srv.URL, strings.TrimPrefix(p, "/files/thumbnail/v3/"))
 		case strings.HasPrefix(p, "/files/download/v3/"):
@@ -176,7 +190,7 @@ func TestServerEndToEnd(t *testing.T) {
 	fm := newFakeMuseum(t)
 	idx := index.New(ente.New(fm.srv.URL), fm.sess)
 	s := mcp.NewServer(&mcp.Implementation{Name: "ente-mcp"}, nil)
-	addTools(s, ente.New(fm.srv.URL), idx)
+	addTools(s, ente.New(fm.srv.URL), idx, nil)
 	st, ct := mcp.NewInMemoryTransports()
 	ctx := context.Background()
 	if _, err := s.Connect(ctx, st, nil); err != nil {

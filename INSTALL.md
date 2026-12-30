@@ -96,12 +96,28 @@ claude mcp add --scope user -e ENTE_MCP_EXCLUDE_ALBUMS="Documents,IDs" ente -- e
 | `ENTE_MCP_EXCLUDE_ALBUMS` | Never expose these albums |
 | `ENTE_MCP_INCLUDE_HIDDEN=1` | Also expose Ente hidden albums (excluded by default) |
 | `ENTE_MCP_DOWNLOAD_DIR` | Default folder for `ente_download_file` (default `~/Downloads/ente-mcp`) |
+| `ENTE_MCP_CLIP_DIR` | Turns on search by description; see below |
 
 ## 5. Check it works
 
 Ask your client: *"Use ente_status, then show me my albums."*
 
 `ente_status` reports whether the server is reachable and how far the first sync has got. On a large library the first sync can take a while, and other tools wait for it to finish.
+
+## Optional: search by description
+
+`ente_search_description` finds photos by what they show, such as "waterfall" or "beach at sunset". It compares your phrase with the image analysis Ente's apps already stored, encrypted, on your server. Your phrase is processed on your machine and isn't sent to the Ente server.
+
+1. **Turn on machine learning** in an Ente mobile or desktop app, and let it finish indexing.
+2. **Download the two model files** (70 MB) that Ente's apps use, into a folder of your choice:
+
+   - `https://models.ente.com/mobileclip_s2_text_opset18_quant.onnx`
+   - `https://models.ente.com/bpe_simple_vocab_16e6.txt`
+
+   The model is Apple's MobileCLIP-S2. It isn't part of ente-mcp and has its own licence (`LICENSE_MODELS` in Apple's `ml-mobileclip` repository), which allows non-commercial research use only. Check that it covers your use.
+3. **Set `ENTE_MCP_CLIP_DIR`** to the full path of that folder in your MCP client, the same way as the variables above, then restart the client.
+
+ente-mcp checks both files against Ente's checksums. The first search also fetches about 9 KB per photo, which took 23 seconds for 3,800 photos on a home server. Later searches take about half a second on a laptop. With that library, ente-mcp used about 230 MB of memory in total.
 
 ## Upgrade
 
@@ -123,4 +139,7 @@ Replace the binary, or run `go install …@latest` again. Your login carries ove
 | `reading device key from OS keyring` | No keyring is running (common on headless Linux): set `ENTE_MCP_DEVICE_KEY_FILE` and log in again |
 | Tools return `AUTH_FAILED` | The session was ended or expired: run `ente-mcp login` again |
 | `NOT_FOUND` on downloads from a self-hosted server | Your museum may be very old; update `ghcr.io/ente/server` |
+| `ente_search_description` isn't offered | Set `ENTE_MCP_CLIP_DIR` and restart your MCP client |
+| `the search model … can't be loaded` | Check that both files are in `ENTE_MCP_CLIP_DIR`; on a checksum mismatch, download them again. Then restart |
+| Search by description reports `not_indexed` files | Open an Ente app with machine learning on and let it finish indexing |
 | An album is missing | Check `ENTE_MCP_ALBUMS` / `ENTE_MCP_EXCLUDE_ALBUMS`, and whether it's a hidden album |
